@@ -20,9 +20,9 @@ This project focuses on the construction and calibration of implied volatility s
 
 
 
-- **Surface-Consistent SVI (Stochastic Volatility Inspired)**, a static but arbitrage-aware parameterization of implied variance surfaces.
+- Surface-Consistent SVI (Stochastic Volatility Inspired), a static but arbitrage-aware parameterization of implied variance surfaces.
 
-- **SABR (Stochastic Alpha Beta Rho)**, a stochastic volatility model commonly used for smile modeling at fixed maturities.
+- SABR (Stochastic Alpha Beta Rho), a stochastic volatility model commonly used for smile modeling at fixed maturities.
 
 
 
@@ -50,7 +50,7 @@ The underlying asset is an equity index observed under the risk-neutral measure.
 
 
 
-Option data consist of a **mixed dataset**, combining real market observations with controlled preprocessing assumptions. Medium-dated maturities are considered, reflecting the most liquid segment of index option markets.
+Option data consist of a mixed dataset, combining real market observations with controlled preprocessing assumptions. Medium-dated maturities are considered, reflecting the most liquid segment of index option markets.
 
 
 
@@ -96,7 +96,7 @@ Data preprocessing includes:
 
 
 
-The SVI model parameterizes total implied variance as a function of log-moneyness. Unlike naïve smile-by-smile fitting, this project adopts a **surface-consistent calibration approach**, enforcing smoothness and stability across maturities while respecting static no-arbitrage constraints.
+The SVI model parameterizes total implied variance as a function of log-moneyness. Unlike naïve smile-by-smile fitting, this project adopts a surface-consistent calibration approach, enforcing smoothness and stability across maturities while respecting static no-arbitrage constraints.
 
 
 
@@ -110,7 +110,7 @@ Key features:
 
 
 
-SVI is treated as a **static representation** of the volatility surface, designed for robustness rather than dynamic realism.
+SVI is treated as a static representation of the volatility surface, designed for robustness rather than dynamic realism.
 
 
 
@@ -198,9 +198,9 @@ Comparative analysis highlights the trade-offs between surface smoothness, local
 
 From a structural perspective:
 
-- **SVI** excels in producing smooth, arbitrage-aware surfaces suitable for pricing and risk aggregation.
+- SVI excels in producing smooth, arbitrage-aware surfaces suitable for pricing and risk aggregation.
 
-- **SABR** offers strong intuition and local smile flexibility but struggles with surface-level coherence.
+- SABR offers strong intuition and local smile flexibility but struggles with surface-level coherence.
 
 
 
@@ -266,9 +266,4 @@ This separation mirrors professional quantitative research and development pract
 
 - Surface-consistent SVI provides a robust framework for equity index options  
 
-- SABR remains valuable for local smile intuition but must be used with caution at the surface level  
-
-
-
----
-
+- SABR remains valuable for local smile intuition but must be used with caution at the surface level
