@@ -16,8 +16,10 @@ def hagan_log_normal_vol(F, K, T, alpha, beta, rho, nu, eps=1e-07):
 
     _check_sabr_parameters(alpha, beta, rho, nu)
 
-    F = np.asarray(F, dtype=float)
-    K = np.asarray(K, dtype=float)
+    F, K = np.broadcast_arrays(
+        np.asarray(F, dtype=float),
+        np.asarray(K, dtype=float)
+    )
 
     is_atm = np.abs(F - K) < eps
 

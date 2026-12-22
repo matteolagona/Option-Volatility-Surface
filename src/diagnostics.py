@@ -61,3 +61,36 @@ def bucket_errors(
         .reset_index()
     )
 
+def butterfly_violations(
+    total_variance,
+    k_min: float,
+    k_max: float,
+    n: int = 201
+) -> int:
+    """
+    Count grid points where Durrleman's function g(k) is negative.
+    g(k) < 0 means a negative implied probability density.
+    `total_variance` is a function of log-moneyness for one expiry.
+    """
+    k = np.linspace(k_min, k_max, n)
+    h = 1e-4
+    w = total_variance(k)
+    up, down = total_variance(k + h), total_variance(k - h)
+    w1 = (up - down) / (2 * h)
+    w2 = (up - 2 * w + down) / h ** 2
+
+    g = (1 - k * w1 / (2 * w)) ** 2 - w1 ** 2 / 4 * (1 / w + 0.25) + w2 / 2
+    return int((g < -1e-6).sum())
+
+def calendar_violations(
+    w_short,
+    w_long,
+    k_min: float,
+    k_max: float,
+    n: int = 201
+) -> int:
+    """
+    Count grid points where total variance falls as maturity rises.
+    """
+    k = np.linspace(k_min, k_max, n)
+    return int((w_long(k) < w_short(k) - 1e-8).sum())

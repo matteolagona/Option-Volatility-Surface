@@ -1,6 +1,6 @@
 # Equity Index Volatility Surface Calibration  
 
-## A Comparative Study of Surface-Consistent SVI and SABR Models
+## A Comparative Study of SVI and SABR Models
 
 
 
@@ -20,13 +20,13 @@ This project focuses on the construction and calibration of implied volatility s
 
 
 
-- Surface-Consistent SVI (Stochastic Volatility Inspired), a static but arbitrage-aware parameterization of implied variance surfaces.
+- SVI (Stochastic Volatility Inspired), a static parameterization of the implied variance smile at a fixed maturity.
 
 - SABR (Stochastic Alpha Beta Rho), a stochastic volatility model commonly used for smile modeling at fixed maturities.
 
 
 
-The goal is to compare these approaches from both a quantitative and structural perspective, emphasizing calibration stability, surface consistency, and practical limitations.
+The goal is to compare these approaches from both a quantitative and structural perspective, emphasizing calibration stability, static arbitrage, and practical limitations.
 
 
 
@@ -38,19 +38,19 @@ The goal is to compare these approaches from both a quantitative and structural 
 
 
 
-The underlying asset is an equity index observed under the risk-neutral measure. The market environment explicitly incorporates:
+The underlying is SPY, the S&P 500 ETF. The data are one snapshot of its option chain, taken on 3 February 2026 with SPY at 688.61. The market environment incorporates:
 
 
 
-- A deterministic risk-free rate term structure  
+- A flat risk-free rate of 3%  
 
-- A continuous dividend yield curve  
+- A continuous dividend yield of 1.07%  
 
 - Forward-based normalization of strikes  
 
 
 
-Option data consist of a mixed dataset, combining real market observations with controlled preprocessing assumptions. Medium-dated maturities are considered, reflecting the most liquid segment of index option markets.
+After filtering, the dataset has 1,126 quotes across 12 expiries, from 7 to 86 days.
 
 
 
@@ -70,7 +70,7 @@ This choice ensures consistency across maturities and removes distortions induce
 
 
 
-Implied volatilities are recovered from observed option prices using the Black–Scholes framework with continuous dividends. A robust numerical inversion scheme is employed to ensure stability across strikes and maturities.
+Implied volatilities are recovered from observed option prices using the Black–Scholes framework with continuous dividends. The inversion uses Brent's method on the mid price of each quote.
 
 
 
@@ -78,9 +78,9 @@ Data preprocessing includes:
 
 - Filtering of illiquid or unreliable quotes  
 
-- Vega-based weighting to emphasize informative regions of the smile  
+- Computing the vega of each quote, used to weight the calibration  
 
-- Basic arbitrage sanity checks  
+- Dropping expiries without quotes on both sides of the forward  
 
 
 
@@ -92,11 +92,11 @@ Data preprocessing includes:
 
 
 
-### 4.1 Surface-Consistent SVI
+### 4.1 SVI
 
 
 
-The SVI model parameterizes total implied variance as a function of log-moneyness. Unlike naïve smile-by-smile fitting, this project adopts a surface-consistent calibration approach, enforcing smoothness and stability across maturities while respecting static no-arbitrage constraints.
+The SVI model parameterizes total implied variance as a function of log-moneyness. It is calibrated independently for each maturity. The slope of the wings is bounded by the no-arbitrage limit, and the fitted surface is checked for butterfly and calendar arbitrage afterwards.
 
 
 
@@ -106,7 +106,7 @@ Key features:
 
 - Explicit control of skew and wing behavior
 
-- Compatibility with arbitrage-free surface conditions
+- Simple to test for static arbitrage
 
 
 
@@ -136,7 +136,7 @@ Key characteristics:
 
 
 
-While SABR provides valuable insight into smile dynamics, it lacks intrinsic surface consistency and may exhibit instability across maturities.
+Like SVI, it is fitted one maturity at a time, so nothing in the model links the smiles across maturities.
 
 
 
@@ -156,7 +156,7 @@ The calibration framework includes:
 
 - Vega-weighted least squares objectives  
 
-- Explicit parameter constraints to promote arbitrage-free behavior  
+- Explicit parameter bounds, including the no-arbitrage limit on the SVI wing slope  
 
 - Multiple initializations to mitigate local minima  
 
@@ -180,11 +180,18 @@ The calibrated models are evaluated through:
 
 - Three-dimensional implied volatility surfaces  
 
-- Residual and difference surface visualizations  
+- Residual plots and static arbitrage checks  
 
 
 
-Comparative analysis highlights the trade-offs between surface smoothness, local fit accuracy, and parameter interpretability.
+Errors are in volatility points (1 point = 0.01 of implied volatility), over all 1,126 quotes:
+
+| Model | Free parameters | RMSE | MAE | Max error | Arbitrage violations found |
+|---|---|---|---|---|---|
+| SVI | 5 | 0.61 | 0.37 | 5.2 | 0 |
+| SABR (β = 1) | 3 | 0.72 | 0.44 | 5.3 | 0 |
+
+Arbitrage is checked on a grid inside the quoted strike range of each expiry.
 
 
 
@@ -198,9 +205,9 @@ Comparative analysis highlights the trade-offs between surface smoothness, local
 
 From a structural perspective:
 
-- SVI excels in producing smooth, arbitrage-aware surfaces suitable for pricing and risk aggregation.
+- SVI fits more closely overall, mainly at 10 to 24 days and for strikes more than 20% below the forward. Its parameters are not identified one by one on this snapshot.
 
-- SABR offers strong intuition and local smile flexibility but struggles with surface-level coherence.
+- SABR is almost as accurate with fewer parameters. Its correlation stays between -0.68 and -0.78 in every expiry.
 
 
 
@@ -224,6 +231,12 @@ Several limitations are acknowledged:
 
 - Extrapolation beyond quoted strikes remains model-dependent
 
+- SPY options are American, and they are priced here as European
+
+- The snapshot was first filtered with a wrong forward price, because the dividend yield was read as 107% instead of 1.07%. The derived columns have been recomputed, but the out-of-the-money puts just below spot were lost, and in-the-money calls take their place
+
+- Where puts hand over to those calls, implied volatility jumps by 1 to 5 points in most expiries. The likely cause is option quotes slightly older than the spot price, which the snapshot cannot confirm. Notebook 1 gives the details
+
 
 
 Potential extensions include:
@@ -244,13 +257,21 @@ Potential extensions include:
 
 
 
-- `src/`: reusable pricing, calibration, and diagnostic modules  
+- `src/`: reusable data, pricing, calibration, and diagnostic modules  
 
-- `notebooks/`: research workflow and result analysis
+- `Notebooks/`: research workflow and result analysis
 
 
 
-This separation mirrors professional quantitative research and development practices.
+To reproduce the results:
+
+```
+pip install -r requirements.txt
+python -m src.data_loader --rebuild   # recompute the derived columns of the saved snapshot
+python -m src.data_loader             # or download today's chain, which replaces the snapshot
+```
+
+Then run the notebooks in order. The numbers above refer to the saved snapshot.
 
 
 
@@ -264,6 +285,6 @@ This separation mirrors professional quantitative research and development pract
 
 - Volatility surface modeling requires balancing fit quality, stability, and arbitrage considerations  
 
-- Surface-consistent SVI provides a robust framework for equity index options  
+- SVI gives the closest fit, but its parameters should not be read individually  
 
-- SABR remains valuable for local smile intuition but must be used with caution at the surface level
+- SABR gives up little accuracy and keeps interpretable parameters
