@@ -17,58 +17,18 @@ class CalibrationResult:
     nfev: int
 
 
-# Starting points and bounds shared by the notebooks.
-# SVI: [a, b, rho, m, sigma]
-# b <= 1 keeps the wing slope b * (1 + |rho|) at or below 2, the no-arbitrage limit
-# for total variance. rho <= 0 is the usual sign for equity skew: with few quotes on
-# the call side, the data alone cannot tell it apart from the other parameters.
-SVI_STARTS = [
-    [0.005, 0.10, -0.5, 0.00, 0.10],
-    [0.001, 0.05, -0.7, 0.05, 0.05],
-    [0.010, 0.20, -0.3, 0.00, 0.20],
-    [0.002, 0.10, -0.9, 0.10, 0.03],
-]
-SVI_BOUNDS = (
-    [-1.0, 0.0, -0.999, -0.5, 0.005],
-    [1.0, 1.0, 0.0, 0.5, 5.0],
-)
-
-# SABR with fixed beta: [alpha, rho, nu]
-SABR_STARTS = [
-    [0.15, -0.5, 1.0],
-    [0.20, -0.7, 3.0],
-    [0.12, -0.8, 6.0],
-]
-SABR_BOUNDS = (
-    [0.001, -0.999, 0.001],
-    [5.0, 0.999, 30.0],
-)
-
-
-def _best_of(objective, initial_guess, bounds, args):
-    """Run the optimizer from every initial guess and keep the lowest cost."""
-    runs = [
-        least_squares(objective, x0=x0, bounds=bounds, args=args, x_scale="jac", max_nfev=2000)
-        for x0 in np.atleast_2d(initial_guess)
-    ]
-    return min(runs, key=lambda res: res.cost)
-
-
 def svi_objective(
     theta: np.ndarray,
     log_moneyness: np.ndarray,
     total_variance_mkt: np.ndarray,
-    maturity: float,
     weights: Optional[np.ndarray] = None
 ) -> np.ndarray:
     params = SVIParams(*theta)
     w_model = svi_total_variance(log_moneyness, params)
-    # dw = 2 * sigma * T * dsigma, so this puts the residual in volatility units
-    # and lets SVI and SABR minimise the same error.
-    residuals = (w_model - total_variance_mkt) / (2.0 * np.sqrt(total_variance_mkt * maturity))
+    residuals = w_model - total_variance_mkt
 
     if weights is not None:
-        residuals = residuals * np.sqrt(weights / np.mean(weights))
+        residuals *= weights
 
     return residuals
 
@@ -83,15 +43,17 @@ def calibrate_svi(
 ) -> CalibrationResult:
     total_variance_mkt = implied_vol ** 2 * maturity
 
-    res = _best_of(
+    res = least_squares(
         svi_objective,
-        initial_guess,
-        bounds,
-        args=(log_moneyness, total_variance_mkt, maturity, weights)
+        x0=initial_guess,
+        bounds=bounds,
+        args=(log_moneyness, total_variance_mkt, weights),
+        x_scale="jac",
+        max_nfev=2000
     )
 
     param_names = ["a", "b", "rho", "m", "sigma"]
-    params = dict(zip(param_names, res.x))
+    params = dict(zip(param_names, res.x.tolist()))
 
     return CalibrationResult(
         params=params,
@@ -113,20 +75,23 @@ def sabr_objective(
 ) -> np.ndarray:
     alpha, rho, nu = theta
 
-    iv_model = sabr_implied_vol(
-        F=forward,
-        K=strikes,
-        T=maturity,
-        alpha=alpha,
-        beta=beta,
-        rho=rho,
-        nu=nu
-    )
+    iv_model = np.array([
+        sabr_implied_vol(
+            F=forward,
+            K=k,
+            T=maturity,
+            alpha=alpha,
+            beta=beta,
+            rho=rho,
+            nu=nu
+        )
+        for k in strikes
+    ])
 
     residuals = iv_model - implied_vol_mkt
 
     if weights is not None:
-        residuals = residuals * np.sqrt(weights / np.mean(weights))
+        residuals *= weights
 
     return residuals
 
@@ -141,15 +106,15 @@ def calibrate_sabr(
     bounds: tuple,
     weights: Optional[np.ndarray] = None
 ) -> CalibrationResult:
-    res = _best_of(
+    res = least_squares(
         sabr_objective,
-        initial_guess,
-        bounds,
+        x0=initial_guess,
+        bounds=bounds,
         args=(strikes, forward, maturity, implied_vol, beta, weights)
     )
 
     param_names = ["alpha", "rho", "nu"]
-    params = dict(zip(param_names, res.x))
+    params = dict(zip(param_names, res.x.tolist()))
 
     return CalibrationResult(
         params=params,

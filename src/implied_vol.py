@@ -1,5 +1,6 @@
 import numpy as np
 from scipy.optimize import brentq
+from scipy.special import ndtr
 from src.black_scholes import bs_price
 
 def _check_inputs(price, S, K, T):
@@ -60,3 +61,24 @@ def implied_volatility(
 
     except ValueError:
         return np.nan
+
+
+def implied_vol_from_forward(otm_price, F, K, T, sigma_min=1e-4, sigma_max=5.0, steps=50):
+    # The prices are undiscounted, with puts below the forward and calls above it
+    K = np.asarray(K, dtype=float)
+    k = np.log(K / F)
+    target = np.asarray(otm_price) / F
+    sign = np.where(K < F, -1.0, 1.0)
+    root_T = np.sqrt(T)
+
+    low = np.full(np.shape(target), sigma_min)
+    high = np.full(np.shape(target), sigma_max)
+    for _ in range(steps):
+        middle = 0.5 * (low + high)
+        total = middle * root_T
+        d1 = -k / total + 0.5 * total
+        price = sign * (ndtr(sign * d1) - np.exp(k) * ndtr(sign * (d1 - total)))
+        too_low = price < target
+        low = np.where(too_low, middle, low)
+        high = np.where(too_low, high, middle)
+    return 0.5 * (low + high)

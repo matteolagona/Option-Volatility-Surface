@@ -1,5 +1,6 @@
 import numpy as np
 import pandas as pd
+from scipy.stats import norm
 
 def compute_errors(
     market_vol: np.ndarray,
@@ -39,11 +40,11 @@ def attach_surface_coordinates(
     forwards: np.ndarray,
     maturities: np.ndarray
 ) -> pd.DataFrame:
-    log_moneyness = np.log(strikes / forwards)
+    log_moneyness = np.log(np.asarray(strikes) / np.asarray(forwards))
 
     errors = errors.copy()
     errors["log_moneyness"] = log_moneyness
-    errors["maturity"] = maturities
+    errors["maturity"] = np.asarray(maturities)
 
     return errors
 
@@ -61,36 +62,42 @@ def bucket_errors(
         .reset_index()
     )
 
-def butterfly_violations(
-    total_variance,
-    k_min: float,
-    k_max: float,
-    n: int = 201
-) -> int:
-    """
-    Count grid points where Durrleman's function g(k) is negative.
-    g(k) < 0 means a negative implied probability density.
-    `total_variance` is a function of log-moneyness for one expiry.
-    """
-    k = np.linspace(k_min, k_max, n)
-    h = 1e-4
-    w = total_variance(k)
-    up, down = total_variance(k + h), total_variance(k - h)
-    w1 = (up - down) / (2 * h)
-    w2 = (up - 2 * w + down) / h ** 2
 
-    g = (1 - k * w1 / (2 * w)) ** 2 - w1 ** 2 / 4 * (1 / w + 0.25) + w2 / 2
-    return int((g < -1e-6).sum())
+def rmse_table(errors: pd.DataFrame, by=None, column: str = "vol_error") -> pd.DataFrame:
+    keys = ["scope", "model"] if by is None else ["scope", "model", by]
+    squared = errors.assign(sq_error=errors[column] ** 2)
+    table = squared.groupby(keys, observed=True)["sq_error"].mean() ** 0.5
+    return table.unstack("model")[["CEV", "SABR", "Heston"]]
 
-def calendar_violations(
-    w_short,
-    w_long,
-    k_min: float,
-    k_max: float,
-    n: int = 201
-) -> int:
-    """
-    Count grid points where total variance falls as maturity rises.
-    """
-    k = np.linspace(k_min, k_max, n)
-    return int((w_long(k) < w_short(k) - 1e-8).sum())
+
+def hac_mean_test(x: np.ndarray, lags: int = 8) -> tuple:
+    x = np.asarray(x, dtype=float)
+    n = len(x)
+    centred = x - x.mean()
+    variance = centred @ centred / n
+    for lag in range(1, lags + 1):
+        weight = 1.0 - lag / (lags + 1.0)
+        variance += 2.0 * weight * (centred[lag:] @ centred[:-lag]) / n
+    t_stat = x.mean() / np.sqrt(variance / n)
+    return x.mean(), t_stat, 2.0 * norm.sf(abs(t_stat))
+
+
+def parameter_stability(params: pd.DataFrame, specs: dict, max_gap_days: int = 7) -> pd.DataFrame:
+    rows = []
+    surface = params[params["scope"] == "surface"].sort_values("date")
+    for model, spec in specs.items():
+        fitted = surface[surface["model"] == model].set_index("date")
+        consecutive = fitted.index.to_series().diff().dt.days <= max_gap_days
+        for name, lower, upper in zip(spec.names, spec.lower, spec.upper):
+            series = fitted[name]
+            at_bound = np.isclose(series, lower, rtol=0.01) | np.isclose(series, upper, rtol=0.01)
+            change = series.diff()[consecutive].abs()
+            rows.append({
+                "model": model, "parameter": name, "median": series.median(),
+                "q10": series.quantile(0.1), "q90": series.quantile(0.9),
+                "median_weekly_change": change.median(),
+                "relative_change": change.median() / abs(series.median()),
+                "autocorrelation": series.corr(series.shift()[consecutive]),
+                "share_at_bound": at_bound.mean(),
+            })
+    return pd.DataFrame(rows).set_index(["model", "parameter"])

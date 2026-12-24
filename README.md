@@ -1,290 +1,100 @@
-# Equity Index Volatility Surface Calibration  
+# Volatility Surface Calibration and Stochastic Volatility Models for SPY Options
 
-## A Comparative Study of SVI and SABR Models
+Author: Matteo Lagona
 
+This project analyses the implied volatility of options on the SPDR S&P 500 ETF Trust (SPY) and calibrates two of the most used models to describe it, the Stochastic Volatility Inspired (SVI) and the Stochastic Alpha, Beta, Rho (SABR). The two are then compared on their calibration error and on the interpretation they allow. SABR is also compared with the Constant Elasticity of Variance (CEV) and the Heston models on almost seven years of historical option prices, looking at the pricing accuracy and at the stability of the parameters.
 
+## 1 Introduction
 
----
+When pricing options a single constant volatility is generally not realistic, rather the implied volatility changes with the strike and the maturity, forming what is known as the volatility surface. The surface is needed in the pricing of exotic derivatives, hedging and risk management. Given the need to have a value for any strike and maturity while the market only quotes some of them, we focus on models which are able to fill the gaps in a controlled way.
 
+SVI is a parametric description of the total variance of a single maturity, while SABR comes from a stochastic process for the forward price and its volatility. They answer the same question from two different sides, one is a shape and the other a dynamic. It is therefore important to compare the two and investigate the results.
 
+Later, we extend the analysis to other dynamics. In the CEV the volatility only depends on the price, in SABR it has its own source of randomness and in Heston it is random but returns to a long-run level. One day is not enough to choose between them, hence we fit the three models every week from 2020 to 2026 and we check whether the parameters of one week are still useful in the next one.
 
-## 1. Introduction
+## 2 Data
 
+We collected the option chains of SPY from Yahoo Finance via `yfinance` for a single day, 22 December 2026. The snapshot is stored in `src/options_data.csv` and contains 2261 options across 24 maturities, from 7 days to around 2 years. The risk-free rate is assumed to be flat and equal to the yield of the 13-week Treasury bill, while the forward price of each maturity is obtained from the put-call parity, which also gives the implied dividend yield. The options are treated as European and the implied volatilities are computed by inverting the mid-prices. Quotes with a wide bid-ask spread, low volume or low open interest are removed, and only out-of-the-money options with $|k| \leq 0.30$ are kept, where $k = \ln(K/F)$ is the log-moneyness with respect to the forward price. The full list of filters is in Notebook 1.
 
+The historical quotes come from the public `options` database of DoltHub and are stored in `src/historical_options.csv`. We use 16,834 options on 337 Wednesdays, from Mar. 2020 to Dec. 2026, with maturities between 12 and 65 days. The filters are the same except for the volume and the open interest, which are not available, and for the quotes with a bid below $0.05, which are removed.
 
-Implied volatility surfaces play a central role in the pricing, hedging, and risk management of equity index derivatives. Market option prices exhibit pronounced volatility smiles and skews that vary across strikes and maturities, making constant-volatility models inadequate in practice.
+## 3 Models and Calibration
 
+SVI models the total variance $w = \sigma_{imp}^2 T$ with five parameters for each maturity:
 
+$$ w(k) = a + b \left( \rho (k - m) + \sqrt{(k - m)^2 + \sigma^2} \right) $$
 
-This project focuses on the construction and calibration of implied volatility surfaces for equity index options using two widely adopted models in quantitative finance:
+SABR is calibrated through the approximation of Hagan, which gives the implied volatility in closed form. We fix $\beta = 1$ so that only $\alpha$, $\rho$ and $\nu$ are estimated.
 
+Both models are fitted one maturity at a time with `scipy.optimize.least_squares`, giving the same weight to each option and imposing bounds on the parameters. SVI is fitted on the total variance and SABR on the implied volatility. The fit is then evaluated on the implied volatility for both, via the root mean squared error, the mean absolute error and the maximum error.
 
+The three dynamics are fitted on the implied volatility in two ways: with one set of parameters for each maturity, and with a single set for all the maturities of the day. The price of the CEV is in closed form through the noncentral $\chi^2$ distribution, while the one of Heston is obtained by integrating the characteristic function. In the first case Heston has $\kappa = 2$ and $\theta = v_0$, since a single maturity cannot identify all of its five parameters.
 
-- SVI (Stochastic Volatility Inspired), a static parameterization of the implied variance smile at a fixed maturity.
+## 4 Results
 
-- SABR (Stochastic Alpha Beta Rho), a stochastic volatility model commonly used for smile modeling at fixed maturities.
+### 4.1 SVI and SABR
 
+| Model | RMSE | MAE | Maximum error |
+|---|---|---|---|
+| SVI | 0.0035 | 0.0015 | 0.133 |
+| SABR | 0.0048 | 0.0026 | 0.137 |
 
+Table 1: Errors on the implied volatility over the 2261 options.
 
-The goal is to compare these approaches from both a quantitative and structural perspective, emphasizing calibration stability, static arbitrage, and practical limitations.
+Both models converge on all the maturities. SVI is closer to the market on average, which is expected since it has five parameters against three, although between three and six months the errors of SABR are similar or lower. The maximum error comes for both from a single quote which is not consistent with the strikes around it. The parameters of SABR change smoothly with the maturity while the ones of SVI are hard to interpret one by one, so the choice between the two may depend on whether the goal is to interpolate the surface or to understand its dynamics.
 
+### 4.2 Heston, CEV, and SABR on historical data
 
+| | CEV | SABR | Heston |
+|---|---|---|---|
+| RMSE, one set for each maturity | 0.0132 | 0.0059 | 0.0131 |
+| RMSE, one set for all the maturities | 0.0297 | 0.0231 | 0.0105 |
+| RMSE with the shape of the previous week | 0.0313 | 0.0248 | 0.0172 |
+| RMSE with all the parameters of the previous week | 0.0451 | 0.0413 | 0.0354 |
 
----
+Table 2: Errors on the implied volatility, 337 weekly dates (325 for the last two rows).
 
+From the results in Table 2 we can see that SABR is the most accurate on a single maturity and Heston on more than one maturity. Both results are significant and hold in at least 97% of the dates. The CEV cannot reproduce the right side of the smile, where its error is more than four times the one of SABR, however on the left side it is not far from it.
 
+The parameters tell a different story. The ones of the CEV and SABR change by less than 10% in a normal week, while for Heston the speed of mean reversion changes by 32% and the initial variance by 69%, because with short maturities different combinations of the parameters give almost the same smile. So when the shape is the one of the previous week the error of Heston increases by 64%, against 7% for SABR and 5% for the CEV, although it still remains the lowest.
 
-## 2. Market Setup and Data
+These results indicate there is no "best" model for all cases. SABR might be preferred for interpolating the smile of one maturity, Heston for products which depend on several of them and the CEV as a simple benchmark. When the volatility is above 20% and the parameters are not updated the three models are almost equivalent, meaning that in a crisis it matters more how often the model is calibrated.
 
+## 5 Limitations
 
+The absence of static arbitrage is not enforced in the calibration, neither across strikes nor across maturities. Each maturity is fitted on its own, so nothing guarantees the surface to be consistent between them. Additionally, the Hagan approximation loses accuracy for long maturities and extreme strikes. The comparison of SVI and SABR uses a single day, while the historical one only has maturities up to 65 days, for which the mean reversion of Heston is hard to identify. The three models also have a different number of parameters, so a part of the advantage of Heston on the whole surface is expected. Further studies might find useful to use the SSVI parameterisation, which is defined on the whole surface, or to add jumps to the Heston model, which would allow for a steep short-term skew without an extreme mean reversion.
 
-The underlying is SPY, the S&P 500 ETF. The data are one snapshot of its option chain, taken on 3 February 2026 with SPY at 688.61. The market environment incorporates:
+## 6 Repository Structure
 
+| Path | Content |
+|---|---|
+| `src/data_loader.py` | Download and filtering of the option chains, forward prices and implied volatilities |
+| `src/discounting.py`, `src/black_scholes.py`, `src/implied_vol.py` | Pricing and inversion of the implied volatility |
+| `src/historical_data.py` | Download and filtering of the historical option quotes |
+| `src/SVI.py`, `src/SABR.py`, `src/CEV.py`, `src/Heston.py` | The four models |
+| `src/calibration.py` | Least squares calibration of SVI and SABR |
+| `src/model_comparison.py` | Calibration of CEV, SABR and Heston on the historical data |
+| `src/diagnostics.py`, `src/visualizations.py` | Error metrics and plots |
+| `results/` | Errors and parameters of the historical comparison |
+| `tests/` | Tests of the models against simulations and numerical integration |
+| `Notebooks/` | Analysis in eight notebooks, to be read in order |
+| `references.txt` | Literature |
 
+Table 3: Structure of the repository.
 
-- A flat risk-free rate of 3%  
+## 7 How to Run
 
-- A continuous dividend yield of 1.07%  
-
-- Forward-based normalization of strikes  
-
-
-
-After filtering, the dataset has 1,126 quotes across 12 expiries, from 7 to 86 days.
-
-
-
-Strikes are expressed in terms of log-moneyness relative to the forward price:
-
-$$k = \log\left(\frac{K}{F(T)}\right)$$
-
-This choice ensures consistency across maturities and removes distortions induced by carry effects.
-
-
-
----
-
-
-
-## 3. Implied Volatility Construction
-
-
-
-Implied volatilities are recovered from observed option prices using the Black–Scholes framework with continuous dividends. The inversion uses Brent's method on the mid price of each quote.
-
-
-
-Data preprocessing includes:
-
-- Filtering of illiquid or unreliable quotes  
-
-- Computing the vega of each quote, used to weight the calibration  
-
-- Dropping expiries without quotes on both sides of the forward  
-
-
-
----
-
-
-
-## 4. Model Descriptions
-
-
-
-### 4.1 SVI
-
-
-
-The SVI model parameterizes total implied variance as a function of log-moneyness. It is calibrated independently for each maturity. The slope of the wings is bounded by the no-arbitrage limit, and the fitted surface is checked for butterfly and calendar arbitrage afterwards.
-
-
-
-Key features:
-
-- Parsimonious parameterization
-
-- Explicit control of skew and wing behavior
-
-- Simple to test for static arbitrage
-
-
-
-SVI is treated as a static representation of the volatility surface, designed for robustness rather than dynamic realism.
-
-
-
----
-
-
-
-### 4.2 SABR Model
-
-
-
-The SABR model describes the joint dynamics of the forward price and its stochastic volatility. Implied volatilities are obtained via the Hagan et al. asymptotic approximation.
-
-
-
-Key characteristics:
-
-- Intuitive stochastic interpretation
-
-- Flexible smile shapes at fixed maturities
-
-- Calibration performed independently for each maturity
-
-
-
-Like SVI, it is fitted one maturity at a time, so nothing in the model links the smiles across maturities.
-
-
-
----
-
-
-
-## 5. Calibration Methodology
-
-
-
-Model parameters are estimated via constrained nonlinear optimization, minimizing weighted discrepancies between market and model-implied volatilities.
-
-
-
-The calibration framework includes:
-
-- Vega-weighted least squares objectives  
-
-- Explicit parameter bounds, including the no-arbitrage limit on the SVI wing slope  
-
-- Multiple initializations to mitigate local minima  
-
-
-
-Numerical robustness and parameter stability are treated as primary objectives, not merely goodness of fit.
-
-
-
----
-
-
-
-## 6. Results and Visualization
-
-
-
-The calibrated models are evaluated through:
-
-- Two-dimensional volatility smiles across maturities  
-
-- Three-dimensional implied volatility surfaces  
-
-- Residual plots and static arbitrage checks  
-
-
-
-Errors are in volatility points (1 point = 0.01 of implied volatility), over all 1,126 quotes:
-
-| Model | Free parameters | RMSE | MAE | Max error | Arbitrage violations found |
-|---|---|---|---|---|---|
-| SVI | 5 | 0.61 | 0.37 | 5.2 | 0 |
-| SABR (β = 1) | 3 | 0.72 | 0.44 | 5.3 | 0 |
-
-Arbitrage is checked on a grid inside the quoted strike range of each expiry.
-
-
-
----
-
-
-
-## 7. Model Comparison and Discussion
-
-
-
-From a structural perspective:
-
-- SVI fits more closely overall, mainly at 10 to 24 days and for strikes more than 20% below the forward. Its parameters are not identified one by one on this snapshot.
-
-- SABR is almost as accurate with fewer parameters. Its correlation stays between -0.68 and -0.78 in every expiry.
-
-
-
-The comparison underscores the distinction between static surface representations and dynamically motivated smile models.
-
-
-
----
-
-
-
-## 8. Limitations and Extensions
-
-
-
-Several limitations are acknowledged:
-
-- The static nature of SVI precludes dynamic hedging interpretation
-
-- SABR asymptotics may lose accuracy for long maturities or extreme strikes
-
-- Extrapolation beyond quoted strikes remains model-dependent
-
-- SPY options are American, and they are priced here as European
-
-- The snapshot was first filtered with a wrong forward price, because the dividend yield was read as 107% instead of 1.07%. The derived columns have been recomputed, but the out-of-the-money puts just below spot were lost, and in-the-money calls take their place
-
-- Where puts hand over to those calls, implied volatility jumps by 1 to 5 points in most expiries. The likely cause is option quotes slightly older than the spot price, which the snapshot cannot confirm. Notebook 1 gives the details
-
-
-
-Potential extensions include:
-
-- SSVI formulations
-
-- Local volatility recovery
-
-- Joint modeling with stochastic interest rates or dividends
-
-
-
----
-
-
-
-## 9. Repository Structure
-
-
-
-- `src/`: reusable data, pricing, calibration, and diagnostic modules  
-
-- `Notebooks/`: research workflow and result analysis
-
-
-
-To reproduce the results:
-
-```
+```bash
 pip install -r requirements.txt
-python -m src.data_loader --rebuild   # recompute the derived columns of the saved snapshot
-python -m src.data_loader             # or download today's chain, which replaces the snapshot
+jupyter notebook Notebooks
 ```
 
-Then run the notebooks in order. The numbers above refer to the saved snapshot.
+The notebooks read the stored snapshot. Running `python -m src.data_loader` from the main folder downloads a new one and overwrites it, hence the results would be different from the ones shown. The historical comparison can be repeated from the main folder with:
 
+```bash
+python -m src.historical_data
+python -m src.model_comparison
+python -m pytest tests
+```
 
-
----
-
-
-
-## 10. Key Takeaways
-
-
-
-- Volatility surface modeling requires balancing fit quality, stability, and arbitrage considerations  
-
-- SVI gives the closest fit, but its parameters should not be read individually  
-
-- SABR gives up little accuracy and keeps interpretable parameters
+The first command downloads the quotes again and takes around 20 minutes, the second one calibrates the models in a few minutes.
